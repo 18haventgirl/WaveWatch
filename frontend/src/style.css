@@ -116,11 +116,12 @@ p { margin: 0; }
 /* --- shell ---------------------------------------------------------------------- */
 .shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: clamp(20px, 2vw, 36px); padding: 18px clamp(18px, 2.4vw, 44px) 18px 18px; min-height: 100vh; }
 .sidebar { position: sticky; top: 18px; height: calc(100vh - 36px); display: flex; flex-direction: column; padding: 18px 12px 14px; border-radius: 28px; }
-.brand { display: grid; gap: 10px; padding: 10px 12px 26px; }
-.brand-logo { width: 176px; height: auto; display: block; }
+.brand { display: grid; gap: 9px; padding: 10px 12px 26px; }
+.brand-logo { width: 196px; height: auto; display: block; }
 .brand { --logo-ink: #000; }
-.brand-product { white-space: nowrap; font-size: 12.5px; font-weight: 500; color: var(--logo-ink); letter-spacing: .04em; display: flex; gap: 8px; align-items: baseline; padding-left: 2px; }
-.brand-product b { font-size: 13.5px; font-weight: 700; color: var(--logo-ink); letter-spacing: .01em; }
+.brand-product { justify-self: start; width: max-content; white-space: nowrap; font-size: 12.5px; font-weight: 500; color: var(--logo-ink);
+  letter-spacing: .04em; display: flex; gap: .55em; align-items: baseline; line-height: 1.2; }
+.brand-product b { font-size: 1.08em; font-weight: 700; color: var(--logo-ink); letter-spacing: .01em; }
 /* The logo is inverted to white in dark mode; the tagline follows it. */
 :root[data-theme="dark"] .brand { --logo-ink: #fff; }
 :root[data-theme="dark"] .brand-logo { filter: invert(1) hue-rotate(180deg) brightness(1.05); }

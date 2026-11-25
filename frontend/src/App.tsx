@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useState} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {Moon, Sun, SunMoon} from 'lucide-react';
 import {api, type Overview as OverviewData, type Source} from './api';
 import Article from './Article';
@@ -24,6 +24,38 @@ const nav = () => [
 ];
 
 type Theme = 'auto' | 'light' | 'dark';
+
+// Visible part of trench-logo.png; the rest of the image is transparent padding.
+const LOGO_INK = 285 / 300;
+
+/** Product line under the logo, sized so it spans exactly the logo's visible width. */
+function BrandLine() {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const line = ref.current;
+    const logo = line?.parentElement?.querySelector('img');
+    if (!line || !logo) return;
+    const fit = () => {
+      const target = logo.getBoundingClientRect().width * LOGO_INK;
+      if (!target) return;
+      line.style.fontSize = '';
+      // Two passes: everything inside is sized in em, so the second pass lands exactly.
+      for (let i = 0; i < 2; i++) {
+        const style = getComputedStyle(line);
+        // The last character carries letter-spacing after it, which is not visible.
+        const width = line.getBoundingClientRect().width - (parseFloat(style.letterSpacing) || 0);
+        if (width <= 0) return;
+        line.style.fontSize = `${parseFloat(style.fontSize) * target / width}px`;
+      }
+    };
+    fit();
+    document.fonts?.ready.then(fit).catch(() => undefined);
+    const watcher = new ResizeObserver(fit);
+    watcher.observe(logo);
+    return () => watcher.disconnect();
+  }, []);
+  return <span ref={ref} className="brand-product"><b lang="en">Wavewatch</b>{t('出口管制信息监测', 'Export Controls')}</span>;
+}
 
 function Shell() {
   const {route, go, open, close} = useRoute();
@@ -67,7 +99,7 @@ function Shell() {
     <aside className="sidebar glass">
       <a className="brand" href="#/overview" aria-label={`${APP_NAME} ${t('总览', 'Overview')}`}>
         <img className="brand-logo" src="/assets/trench-logo.png" alt="Trench Group" width={153} height={21}/>
-        <span className="brand-product"><b lang="en">Wavewatch</b>{t('出口管制信息监测', 'Export Controls')}</span>
+        <BrandLine/>
       </a>
       <nav aria-label={t('主导航', 'Main navigation')}>
         {NAV.map((n, i) => <a key={n.id} href={'#/' + n.id} className={'nav' + (page === n.id ? ' on' : '')} aria-current={page === n.id ? 'page' : undefined}
