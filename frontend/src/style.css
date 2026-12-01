@@ -679,8 +679,43 @@ a.link-title { display: inline-flex; gap: 4px; align-items: baseline; }
 .notice-actions { display: flex; gap: 2px; align-items: center; }
 .ctl-log li { grid-template-columns: 76px minmax(0, 1fr) auto; }
 .ctl-log .pill { justify-content: center; }
+.ctl-log li.undone .log-text { color: var(--ink-3); }
+.log-side { display: inline-flex; gap: 8px; align-items: center; justify-content: flex-end; }
 .log-text { text-align: left; }
 button.log-text:hover { color: var(--blue); }
+
+/* updates from the monitor */
+.update-chip { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; height: 30px; padding: 0 13px 0 11px; border-radius: 15px; font-size: 13px;
+  color: var(--ink-2); background: color-mix(in srgb, var(--glass-strong) 62%, transparent); box-shadow: inset 0 1px 0 var(--glass-shine), 0 1px 2px rgba(20, 35, 70, .05); }
+.update-chip:hover { background: var(--glass-strong); }
+.update-chip b { font-weight: 600; color: var(--ink); }
+.update-chip.on b { color: var(--green); }
+.ctl-updates-page { display: grid; gap: 16px; }
+.update-panel { display: grid; gap: 12px; }
+.update-panel .panel-head { margin-bottom: 0; flex-wrap: wrap; }
+.update-explain { color: var(--ink-2); font-size: 14px; max-width: 78ch; line-height: 1.55; }
+.update-monitor { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 7px 8px 7px 13px;
+  border-radius: 13px; background: var(--fill); font-size: 13.5px; color: var(--ink-2); }
+.update-monitor > span { display: inline-flex; align-items: center; gap: 9px; }
+.update-panel .field-hint { max-width: 78ch; }
+.cand-empty { padding: 2px 2px 4px; }
+.cand-card { display: grid; gap: 6px; padding: 12px 14px 12px 16px; border-radius: 14px; background: var(--fill); box-shadow: inset 3px 0 0 var(--ink-3); }
+.cand-card.tone-amber { background: color-mix(in srgb, var(--amber-soft) 60%, transparent); box-shadow: inset 3px 0 0 var(--amber); }
+.cand-card.tone-green { background: color-mix(in srgb, var(--green) 9%, transparent); box-shadow: inset 3px 0 0 var(--green); }
+.cand-card.tone-teal { background: color-mix(in srgb, var(--teal-soft) 70%, transparent); box-shadow: inset 3px 0 0 var(--teal); }
+.cand-card.tone-blue { background: color-mix(in srgb, var(--blue-soft) 60%, transparent); box-shadow: inset 3px 0 0 var(--blue); }
+.cand-meta { display: flex; align-items: center; gap: 9px; font-size: 12.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.cand-title { font-size: 15px; line-height: 1.45; }
+.cand-plan, .cand-problems { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.cand-plan { font-size: 13.5px; color: var(--ink); }
+.cand-problems { font-size: 13px; color: var(--amber); }
+.cand-problems li { display: flex; gap: 6px; align-items: baseline; }
+.cand-problems svg { flex: none; transform: translateY(2px); }
+.cand-card .cand-actions { justify-content: flex-start; margin-top: 4px; }
+.ctl-alert.done { background: color-mix(in srgb, var(--green) 10%, transparent); box-shadow: inset 3px 0 0 var(--green); }
+.ctl-alert.done .glyph { color: var(--green); --glyph-accent: var(--green); }
+.recent-auto li { grid-template-columns: 76px minmax(0, 1fr) auto; }
+.recent-side { display: inline-flex; gap: 8px; align-items: center; }
 
 .state-callout { display: grid; gap: 3px; padding: 12px 16px; border-radius: 15px; font-size: 14px; background: var(--fill); box-shadow: inset 3px 0 0 var(--ink-3); }
 .state-callout b { font-size: 15px; }
@@ -775,6 +810,8 @@ button.log-text:hover { color: var(--blue); }
   .batch-row { grid-template-columns: 22px minmax(0, 1fr) minmax(0, 1fr) 30px; }
   .batch-row input:nth-of-type(3), .batch-row input:nth-of-type(4), .batch-head span:nth-child(4), .batch-head span:nth-child(5) { display: none; }
   .notice-row, .cand-row { grid-template-columns: 1fr; }
+  .ctl-log li, .recent-auto li { grid-template-columns: auto minmax(0, 1fr); }
+  .log-side, .recent-side { grid-column: 2; justify-content: flex-start; }
   .notice-actions, .cand-actions { justify-content: flex-start; }
   .screen-row { grid-template-columns: 30px minmax(0, 1fr) auto; }
   .screen-row > span:last-child { grid-column: 2 / -1; }

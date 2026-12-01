@@ -1,7 +1,7 @@
-import {useMemo, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {Trash2} from 'lucide-react';
-import {api, post, put, type CtlCandidate, type CtlEntityDetail, type CtlNotice, type CtlStatus, type CtlSummary, type ListId,
-  type NoticeKind, type ParsedEntry, type ParsedNotice} from '../../api';
+import {api, post, put, type CtlCandidate, type CtlEntity, type CtlEntityDetail, type CtlNotice, type CtlStatus, type CtlSummary, type ListId,
+  type NoticeKind, type Page, type ParsedEntry, type ParsedNotice} from '../../api';
 import {useData} from '../../hooks';
 import {t} from '../../i18n';
 import {Button, ErrorNote, Field, Loading, Modal, Segmented, useAction} from '../../ui';
@@ -289,5 +289,50 @@ export function BatchAddDialog({candidate, summary, onClose, onDone}: {
       {duplicates ? <p className="field-hint">{t(`${duplicates} 行与已有条目同名。如果是同一主体再次列入，可以删掉这些行；如果是不同的名单，保留即可。`,
         `${duplicates} row(s) share a name with an existing entry. Remove them if it is the same party listed again; keep them if it is a different list.`)}</p> : null}
     </> : !candidate ? null : <Loading/>}
+  </Modal>;
+}
+
+// --- a statement about earlier announcements ---------------------------------------------------
+
+type Target = {id: number; name: string};
+
+/** Pick the announcements a statement is about; all their entries get the new status. */
+export function StatusFromNotices({notices, preselect, basisDraft, since, skipPick, onClose, onDone}: {
+  notices: CtlNotice[]; preselect: number[]; basisDraft?: Partial<NoticeDraft>; since?: string; skipPick?: boolean; onClose: () => void; onDone: () => void;
+}) {
+  const [chosen, setChosen] = useState<Set<number>>(new Set(preselect));
+  const [targets, setTargets] = useState<Target[] | null>(null);
+  const [error, setError] = useState('');
+  const {busy, run} = useAction();
+  // Announcements that list entries; the ones the statement mentions come first.
+  const listing = notices.filter(n => n.listed > 0).sort((a, b) => Number(preselect.includes(b.id)) - Number(preselect.includes(a.id)));
+
+  const next = () => run('load', async () => {
+    const found: Target[] = [];
+    for (const id of chosen) {
+      const page = await api<Page<CtlEntity>>(`/controls/entities?notice=${id}&size=200`);
+      found.push(...page.items.filter(e => e.notice_id === id).map(e => ({id: e.id, name: names(e)[0]})));
+    }
+    if (!found.length) throw new Error(t('所选公告下没有条目', 'The chosen notices have no entries'));
+    setTargets(found);
+  });
+  useEffect(() => {
+    if (skipPick) next().then(ok => { if (!ok) setError(t('没有读取到条目', 'Could not load the entries')); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (targets) return <StatusDialog targets={targets} basisDraft={basisDraft} defaultSince={since} onClose={onClose} onDone={onDone}/>;
+  if (skipPick) return error ? <Modal title={t('调整状态', 'Change status')} onClose={onClose}><ErrorNote message={error}/></Modal> : null;
+  return <Modal title={t('选择要调整的条目', 'Choose the entries to change')} onClose={onClose} wide footer={<>
+    <Button variant="quiet" onClick={onClose}>{t('取消', 'Cancel')}</Button>
+    <Button variant="primary" busy={busy === 'load'} disabled={!chosen.size} onClick={next}>{t('下一步', 'Next')}</Button>
+  </>}>
+    <p className="field-hint">{t('勾选这条信息涉及的公告，这些公告列入的条目会一起调整。只调整其中几个时，请到“名单”页勾选条目。',
+      'Tick the announcements this is about; all their entries are changed together. To change only some, select them on the List tab.')}</p>
+    <div className="notice-pick">{listing.map(n => <label key={n.id} className="check-line">
+      <input type="checkbox" checked={chosen.has(n.id)} onChange={() => setChosen(prev => {
+        const set = new Set(prev); if (set.has(n.id)) set.delete(n.id); else set.add(n.id); return set; })}/>
+      <span><b>{noticeName(n)}</b><small>{n.issued}{t(`，列入 ${n.listed} 个条目`, `, ${n.listed} entries`)}</small></span>
+    </label>)}</div>
   </Modal>;
 }

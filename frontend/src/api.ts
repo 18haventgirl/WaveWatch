@@ -80,14 +80,32 @@ export type ParsedEntry = {name_zh: string; name_en: string; aliases: string[]; 
   existing?: {id: number; list: ListId; name_zh: string; name_en: string; state: CtlStatus}[]};
 export type ParsedNotice = {number: string; issued: string; effective: string; list: ListId | ''; region: string; measures: string; entries: ParsedEntry[];
   refs?: {id: number; number: string; title: string; count: number}[]};
+export type PlanKind = 'listing' | 'removal' | 'status' | 'info' | 'known' | 'wait' | 'unknown';
+export type PlanProblem = {code: string; expected?: number; found?: number; text?: string; name?: string; count?: number;
+  region?: string; list?: ListId; message?: string; items?: {id: number; name: string; list: ListId}[]};
+export type PlanNotice = {id: number; number: string; title: string; issued: string};
+export type PlanChange = {status: CtlStatus; since: string; until: string | null; ids: number[]; count: number; names: string[];
+  targets: PlanNotice[]; text: string; note: string; known: boolean};
+/** What a page found by the monitor would change; ok means it can be recorded as it is. */
+export type CtlPlan = {kind: PlanKind; ok: boolean; problems: PlanProblem[]; notice_id: number | null; list: ListId | ''; region: string;
+  count: number; changes: PlanChange[]; related: PlanNotice | null; mention: {count: number; region: string; list: ListId} | null;
+  notice: {kind: NoticeKind; number: string; title: string; issued: string; effective: string | null; url: string; article_id: string; measures: string}};
+export type CtlReview = {result: 'manual' | 'problem' | 'held'; at: number; kind: string};
 export type CtlCandidate = {id: string; title: string; url: string; published: string | null; discovered: number; saved: boolean;
-  parsed: ParsedNotice};
+  parsed: ParsedNotice; plan: CtlPlan; review: CtlReview | null};
+
+export type UpdateMode = 'auto' | 'manual';
+export type CtlUpdate = {mode: UpdateMode; email: boolean; email_ready: boolean;
+  monitor: {sources: number; min_minutes: number | null; max_minutes: number | null; last_check: number | null;
+    next_check: number | null; checking: boolean};
+  recent: CtlLog[]};
 
 export type CtlSummary = {
   today: string; lists: ({id: ListId; name: string; total: number} & Record<CtlStatus, number>)[];
   regions: {region: string; count: number}[]; seed: {as_of?: string; at?: number; entities?: number; notices?: number; skipped?: boolean};
   last_change: number | null; latest_notice: {id: number; number: string; title: string; issued: string} | null;
   suspensions: {until: string; count: number}[]; notices: number; pending: number;
+  update?: CtlUpdate;   // missing while an older service is still running
 };
 
 export type ArticleRow = {

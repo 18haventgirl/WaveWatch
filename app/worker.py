@@ -4,7 +4,8 @@ Three independent loops so that a slow attachment download never delays the
 next column check:
 
 * lists   – column list checks (default every 5 minutes per column);
-* content – article body / attachment checks, new discoveries first;
+* content – article body / attachment checks, new discoveries first, then the export-control
+            lists are updated from any new announcement about them (app/control_updates.py);
 * mail    – instant / digest / alert e-mails and delivery retries.
 """
 from __future__ import annotations
@@ -14,7 +15,7 @@ import threading
 import time
 import traceback
 
-from . import db, monitor, notify, power
+from . import control_updates, db, monitor, notify, power
 
 log = logging.getLogger('wavewatch.worker')
 
@@ -85,6 +86,8 @@ def content_loop() -> None:
                 monitor.check_article(article_id)
             if found:
                 # A pending "new article" mail may have been waiting for this body.
+                wake_mail.set()
+            if control_updates.process()['mail']:
                 wake_mail.set()
         _guard('content', work)
         _beat('content')

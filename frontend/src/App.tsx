@@ -109,7 +109,7 @@ function Shell() {
           <n.icon size={20}/><span>{n.label}</span>
           {n.id === 'updates' && data?.stats.unread ? <b className="badge">{data.stats.unread > 99 ? '99+' : data.stats.unread}</b> : null}
           {n.id === 'sources' && failing ? <b className="badge warn">{failing}</b> : null}
-          {n.id === 'controls' && data?.controls?.pending ? <b className="badge amber" title={t('新信息待录入', 'New items to record')}>{data.controls.pending}</b> : null}
+          {n.id === 'controls' && data?.controls?.pending ? <b className="badge amber" title={t('与名单有关的新信息待处理', 'Items about the lists waiting')}>{data.controls.pending}</b> : null}
           {n.id === 'notify' && data && !data.email.ready ? <b className="badge muted">{t('未开启', 'Off')}</b> : null}
         </a>)}
       </nav>

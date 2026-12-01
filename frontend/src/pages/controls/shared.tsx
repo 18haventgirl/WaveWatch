@@ -1,7 +1,10 @@
-import {ExternalLink, FileText} from 'lucide-react';
-import type {CtlEntity, CtlLog, CtlStatus, ListId, MatchReason, NoticeKind, NoticeRef} from '../../api';
+import {useState} from 'react';
+import {ExternalLink, FileText, Undo2} from 'lucide-react';
+import {post, type CtlCandidate, type CtlEntity, type CtlLog, type CtlPlan, type CtlStatus, type ListId, type MatchReason, type NoticeKind,
+  type NoticeRef, type PlanChange, type PlanProblem} from '../../api';
 import {list} from '../../format';
 import {isEn, t} from '../../i18n';
+import {Button, Confirm} from '../../ui';
 
 export const LISTS: ListId[] = ['control', 'watch'];
 export const STATES: CtlStatus[] = ['active', 'suspended', 'lifted', 'removed'];
@@ -88,6 +91,87 @@ const FIELD_NAMES: Record<string, [string, string]> = {
 };
 const fieldNames = (fields: unknown) => list(((fields as string[]) || []).map(f => t(...(FIELD_NAMES[f] || [f, f]))));
 
+// --- updates from the monitor ------------------------------------------------------------------------
+
+/** "商务部公告2025年第21号的 16 个条目自 2025-11-10 起暂停实施至 2026-11-09" */
+export function changeText(c: Pick<PlanChange, 'status' | 'since' | 'until' | 'count' | 'targets'>): string {
+  const targets = list((c.targets || []).map(noticeName));
+  const zh = {suspended: '暂停实施' + (c.until ? `至 ${c.until}` : ''), lifted: '停止执行相关措施', removed: '移出名单', active: '恢复实施'}[c.status];
+  const en = {suspended: 'suspended', lifted: 'measures lifted', removed: 'removed', active: 'back in force'}[c.status]
+    + ` from ${c.since}` + (c.status === 'suspended' && c.until ? ` until ${c.until}` : '');
+  return t(`${targets ? targets + '的 ' : ''}${c.count} 个条目自 ${c.since} 起${zh}`,
+    `${c.count} entr${c.count === 1 ? 'y' : 'ies'}${targets ? ' of ' + targets : ''}: ${en}`);
+}
+
+/** What a page found by the monitor would do, in a line or two. */
+export function planLines(plan: CtlPlan, c: CtlCandidate): string[] {
+  const related = plan.related ? noticeName(plan.related) : '';
+  switch (plan.kind) {
+    case 'listing': {
+      const region = plan.region ? t(`（${regionName(plan.region)}）`, ` (${regionName(plan.region)})`) : '';
+      const all = c.parsed.entries.map(e => names(e)[0]);
+      const shown = list(all.slice(0, 6)) + (all.length > 6 ? t(' 等', ' and more') : '');
+      return [t(`列入${listName(plan.list || 'control')} ${plan.count} 个条目${region}`, `Adds ${plan.count} entries to the ${listName(plan.list || 'control').toLowerCase()}${region}`),
+        t('条目：', 'Entries: ') + shown];
+    }
+    case 'removal':
+    case 'status': return plan.changes.filter(ch => ch.count).map(changeText);
+    case 'info': return [t('答记者问，不改变名单', 'A statement; the lists do not change') + (related ? t(`（对应${related}）`, ` (goes with ${related})`) : '')];
+    case 'known': return [t('内容已经录入过', 'Already recorded') + (related ? t(`（${related}）`, ` (${related})`) : '')];
+    case 'wait': return plan.mention
+      ? [t(`提到将 ${plan.mention.count} 家${plan.mention.region}实体列入${listName(plan.mention.list)}，对应的公告还没有监测到`,
+        `Says ${plan.mention.count} entities (${regionName(plan.mention.region)}) were added to the ${listName(plan.mention.list).toLowerCase()}; the announcement has not been seen yet`)]
+      : [t('正在获取正文', 'The text is being fetched')];
+    default: return [];
+  }
+}
+
+export function problemText(p: PlanProblem): string {
+  const quote = p.text ? t(`“${p.text}”`, `"${p.text}"`) : '';
+  switch (p.code) {
+    case 'no_body': return t('正文还没有获取到', 'The text has not been fetched yet');
+    case 'no_entries': return t('正文里没有识别出名单条目（可能在附件里）', 'No entries found in the text (they may be in an attachment)');
+    case 'no_list': return t('无法判断是管控名单还是关注名单', 'Cannot tell whether this is the control list or the watch list');
+    case 'no_date': return t('没有识别出发布日期', 'No date of issue found');
+    case 'no_count': return t('标题和正文都没有写明家数，无法核对', 'Neither the title nor the text says how many, so the count cannot be checked');
+    case 'count_mismatch': return t(`写明 ${p.expected} 家，识别出 ${p.found} 家`, `States ${p.expected}, but ${p.found} were recognised`);
+    case 'existing': return t('已在名单上：', 'Already listed: ') + list((p.items || []).map(i => `${i.name}${t(`（${listShort(i.list)}）`, ` (${listShort(i.list).toLowerCase()})`)}`));
+    case 'also_changes': return t('正文还提到暂停、停止或移出等调整', 'The text also mentions suspending, lifting or removing');
+    case 'unparsed': return t('提到了暂停、停止或移出等调整，但没有识别出具体内容', 'Mentions suspending, lifting or removing, but the details could not be read');
+    case 'ambiguous': return t(`${quote}的意思不够明确`, `Unclear: ${quote}`);
+    case 'no_since': return t(`没有识别出${quote}从哪天开始`, `No start date found for ${quote}`);
+    case 'no_target': return t(`没有找到${quote}对应的已录入公告`, `No recorded notice matches ${quote}`);
+    case 'target_count': return t(`${quote}写明 ${p.expected} 家，对应的条目有 ${p.found} 家`, `${quote} states ${p.expected}, but ${p.found} entries match`);
+    case 'target_region': return t(`${quote}所指条目的国家/地区和名单记录不一致`, `The region in ${quote} does not match the listed entries`);
+    case 'overlap': return t(`同一条目出现在多项调整里：${quote}`, `The same entries appear in more than one change: ${quote}`);
+    case 'partly_known': return t('其中部分调整已经录入过', 'Some of these changes are already recorded');
+    case 'not_listed': return t(`要移出的“${p.name}”不在名单上，或对应多个条目`, `"${p.name}" is not listed, or matches more than one entry`);
+    case 'no_announcement': return t(`答记者问提到将 ${p.count} 家${p.region}实体列入${listName(p.list || 'control')}，但监测到的栏目里没有对应的公告`,
+      `The statement says ${p.count} entities (${regionName(p.region || '')}) were added to the ${listName(p.list || 'control').toLowerCase()}, but no such announcement was found in the monitored columns`);
+    case 'error': return t(`处理时出错：${p.message}`, `Processing failed: ${p.message}`);
+    default: return p.code;
+  }
+}
+
+/** Log entries that can be taken back: updates made from a page, and pages set aside. */
+export const undoable = (item: CtlLog) => ['import', 'auto_dismiss', 'dismiss'].includes(item.action) && !item.detail.undone;
+
+export function UndoButton({item, onDone}: {item: CtlLog; onDone: () => void}) {
+  const [asking, setAsking] = useState(false);
+  const d = item.detail as {kind?: string; count?: number; title?: string};
+  const what = item.action !== 'import' ? t('这条信息会回到“更新”页的待处理列表。', 'The item goes back to the list waiting on the Updates tab.')
+    : d.kind === 'listing' ? t(`这次录入的 ${d.count} 个条目会被删除，`, `The ${d.count} entries it added are deleted, `)
+    : t(`这次调整的 ${d.count} 个条目恢复到之前的状态，`, `the ${d.count} entries it changed go back to their earlier status, `);
+  return <>
+    <Button small variant="quiet" icon={<Undo2 size={14}/>} onClick={() => setAsking(true)}>{t('撤销', 'Undo')}</Button>
+    {asking ? <Confirm title={t('撤销这次更新？', 'Undo this update?')} action={t('撤销', 'Undo')} danger onClose={() => setAsking(false)}
+      onConfirm={async () => { await post(`/controls/log/${item.id}/undo`); onDone(); }}>
+      <p><b>{d.title}</b></p>
+      <p>{item.action === 'import' ? what + t('公告回到“更新”页等待确认，之后不会再自动录入。', 'and the notice goes back to the Updates tab to be checked; it will not be recorded automatically again.') : what}</p>
+    </Confirm> : null}
+  </>;
+}
+
 /** A change-log entry in the interface language. */
 export function logText(item: CtlLog): string {
   const d = item.detail as Record<string, never>;
@@ -109,6 +193,28 @@ export function logText(item: CtlLog): string {
     case 'notice_update': return t(`修改公告「${s('title')}」的${fieldNames(d.fields)}`, `Changed the ${fieldNames(d.fields)} of notice "${s('title')}"`);
     case 'notice_delete': return t(`删除公告「${s('title')}」`, `Deleted notice "${s('title')}"`);
     case 'dismiss': return t(`标记为无需录入：${s('title')}`, `Marked as not needed: ${s('title')}`);
+    case 'import': {
+      const auto = Boolean(d.auto);
+      if (d.kind === 'listing') return t(`${auto ? '自动' : ''}按「${s('title')}」将 ${s('count')} 个条目列入${listName(d.list)}`,
+        `${auto ? 'Automatically added' : 'Added'} ${s('count')} entries to the ${listName(d.list).toLowerCase()} from "${s('title')}"`);
+      const changes = ((d.changes as PlanChange[]) || []).map(changeText).join(t('；', '; '));
+      return t(`${auto ? '自动' : ''}按「${s('title')}」调整状态：`, `${auto ? 'Automatically changed' : 'Changed'} statuses from "${s('title')}": `) + changes;
+    }
+    case 'auto_dismiss': return d.reason === 'known'
+      ? t(`自动忽略「${s('title')}」：内容已经录入过`, `Set aside "${s('title')}": already recorded`)
+      : t(`自动忽略「${s('title')}」：答记者问，不改变名单`, `Set aside "${s('title')}": a statement that changes nothing`);
+    case 'hold': return d.mode === 'manual'
+      ? t(`新公告待确认：「${s('title')}」`, `New notice to check: "${s('title')}"`)
+      : t(`「${s('title')}」需要人工确认：`, `"${s('title')}" needs checking: `) + ((d.problems as PlanProblem[]) || []).slice(0, 2).map(problemText).join(t('；', '; '));
+    case 'undo': return d.of === 'import' ? t(`撤销按「${s('title')}」的更新`, `Undid the update from "${s('title')}"`)
+      : t(`撤销忽略「${s('title')}」，重新待处理`, `"${s('title')}" is waiting again`);
+    case 'settings': {
+      const before = (d.before || {}) as {mode?: string; email?: boolean};
+      const parts = [];
+      if (d.mode !== before.mode) parts.push(d.mode === 'auto' ? t('更新方式改为自动更新', 'Switched to automatic updates') : t('更新方式改为手动更新', 'Switched to manual updates'));
+      if (d.email !== before.email) parts.push(d.email ? t('开启名单更新邮件', 'Turned list e-mails on') : t('关闭名单更新邮件', 'Turned list e-mails off'));
+      return parts.join(t('；', '; ')) || item.summary;
+    }
     default: return item.summary;
   }
 }

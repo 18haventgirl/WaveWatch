@@ -26,7 +26,7 @@ import sqlite3
 import time
 import unicodedata
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from . import config, db
 
@@ -41,6 +41,8 @@ DEFAULT_MEASURES = {
 }
 SEED_FILE = config.ROOT / 'config' / 'control_lists.json'
 TITLE_HINT = ('管控名单', '关注名单')     # monitored articles with these words may change the lists
+BACKFILL_DAYS = 60     # pages the site adds later under an earlier date still count, back to this many days before the data
+NOT_CHANGES = ('dismiss', 'auto_dismiss', 'hold', 'settings')   # log actions that leave the lists as they were
 
 
 class ControlError(ValueError):
@@ -275,7 +277,8 @@ def summary(conn: sqlite3.Connection) -> dict:
         item['total'] = sum(item[s] for s in STATUSES)
     regions = db.rows(conn, "SELECT region, COUNT(*) AS count FROM ctl_entities WHERE region!='' GROUP BY region ORDER BY count DESC, region")
     seed_info = db.get_setting(conn, 'controls_seed') or {}
-    last_change = conn.execute("SELECT MAX(at) FROM ctl_log WHERE action!='dismiss'").fetchone()[0]
+    last_change = conn.execute(f"SELECT MAX(at) FROM ctl_log WHERE action NOT IN ({','.join('?' * len(NOT_CHANGES))})",
+                               NOT_CHANGES).fetchone()[0]
     latest = db.row(conn, 'SELECT id, number, title, issued FROM ctl_notices ORDER BY issued DESC, id DESC LIMIT 1')
     ending = db.rows(conn, f'''SELECT e.status_until AS until, COUNT(*) AS count FROM ctl_entities e
                                WHERE e.status='suspended' AND e.status_until IS NOT NULL GROUP BY e.status_until ORDER BY e.status_until''')
@@ -336,9 +339,9 @@ def screen(conn: sqlite3.Connection, names: list[str], lists: list[str] | None =
 # --- writing ------------------------------------------------------------------------------------
 
 def _log(conn: sqlite3.Connection, action: str, summary_text: str, entity_id: int | None = None,
-         notice_id: int | None = None, **detail) -> None:
-    conn.execute('INSERT INTO ctl_log(at, action, entity_id, notice_id, summary, detail) VALUES(?,?,?,?,?,?)',
-                 (time.time(), action, entity_id, notice_id, summary_text, json.dumps(detail, ensure_ascii=False)))
+         notice_id: int | None = None, **detail) -> int:
+    return conn.execute('INSERT INTO ctl_log(at, action, entity_id, notice_id, summary, detail) VALUES(?,?,?,?,?,?)',
+                        (time.time(), action, entity_id, notice_id, summary_text, json.dumps(detail, ensure_ascii=False))).lastrowid
 
 
 def _log_out(row: dict) -> dict:
@@ -440,8 +443,17 @@ def update_entity(conn: sqlite3.Connection, entity_id: int, changes: dict) -> di
     return get_entity(conn, entity_id)
 
 
+def _refresh_status(conn: sqlite3.Connection, entity_id: int, now: float) -> None:
+    """The entity shows its latest status by effective date; a back-dated entry only adds history."""
+    latest = db.row(conn, 'SELECT * FROM ctl_history WHERE entity_id=? ORDER BY since DESC, id DESC LIMIT 1', (entity_id,))
+    if latest:
+        conn.execute('UPDATE ctl_entities SET status=?, status_since=?, status_until=?, status_notice=?, updated=? WHERE id=?',
+                     (latest['status'], latest['since'], latest['until'], latest['notice_id'], now, entity_id))
+
+
 def set_status(conn: sqlite3.Connection, ids: list[int], status: str, since: str, until: str | None = None,
-               notice_id: int | None = None, note: str = '', *, log: bool = True) -> int:
+               notice_id: int | None = None, note: str = '', *, log: bool = True) -> list[int]:
+    """Give entities a new status; returns the ids of the history rows added."""
     if status not in STATUSES:
         raise ControlError('状态不正确')
     since = valid_date(since)
@@ -459,21 +471,19 @@ def set_status(conn: sqlite3.Connection, ids: list[int], status: str, since: str
     if len(found) != len(ids):
         raise NotFound('部分条目已不存在，请刷新后重试')
     now = time.time()
+    added = []
     for item in found:
-        conn.execute('INSERT INTO ctl_history(entity_id, status, since, until, notice_id, note, created) VALUES(?,?,?,?,?,?,?)',
-                     (item['id'], status, since, until, notice_id, note.strip(), now))
-        # The entity shows its latest status by effective date; a back-dated entry only adds history.
-        latest = db.row(conn, 'SELECT * FROM ctl_history WHERE entity_id=? ORDER BY since DESC, id DESC LIMIT 1', (item['id'],))
-        conn.execute('UPDATE ctl_entities SET status=?, status_since=?, status_until=?, status_notice=?, updated=? WHERE id=?',
-                     (latest['status'], latest['since'], latest['until'], latest['notice_id'], now, item['id']))
+        added.append(conn.execute('INSERT INTO ctl_history(entity_id, status, since, until, notice_id, note, created) VALUES(?,?,?,?,?,?,?)',
+                                  (item['id'], status, since, until, notice_id, note.strip(), now)).lastrowid)
+        _refresh_status(conn, item['id'], now)
     if not log:
-        return len(found)
+        return added
     names = [display_name(i) for i in found]
     label = STATUS_NAMES[status] + (f'（至 {until}）' if until else '')
     _log(conn, 'status', f'{len(found)} 个条目调整为“{label}”，自 {since} 起：' + '、'.join(names[:5]) + ('等' if len(names) > 5 else ''),
          found[0]['id'] if len(found) == 1 else None, notice_id,
          ids=ids, names=names[:20], count=len(found), status=status, since=since, until=until)
-    return len(found)
+    return added
 
 
 def delete_entity(conn: sqlite3.Connection, entity_id: int) -> None:
@@ -601,15 +611,36 @@ def _iso(match: re.Match) -> str:
 _REF = re.compile(r'(\d{4})\s*年(?:\s*第?\s*(\d+)\s*号)?|第\s*(\d+)\s*号|[和、及与]\s*(\d+)\s*号')
 
 
-def references(text: str) -> list[str]:
-    """Announcement numbers a text refers to: '2025年第13号和21号公告' → 商务部公告2025年第13号, …第21号."""
-    out, year = [], None
+def refs_at(text: str) -> list[tuple[int, str, bool]]:
+    """Announcement numbers a text refers to: (position, number, whether its year is certain).
+
+    '2025年第13号和21号公告' gives 商务部公告2025年第13号 and …第21号.  A bare '第21号' takes the
+    year it had earlier in the text; failing that the last year mentioned, which is only a guess.
+    """
+    out: list[tuple[int, str, bool]] = []
+    known: dict[str, tuple[str, bool]] = {}
+    year = None
     for m in _REF.finditer(text):
         year = m.group(1) or year
         number = m.group(2) or m.group(3) or m.group(4)
-        if year and number and f'商务部公告{year}年第{number}号' not in out:
-            out.append(f'商务部公告{year}年第{number}号')
+        if not number:
+            continue
+        if m.group(2):                                   # 2025年第13号
+            which, certain = m.group(1), True
+        elif number in known:                            # mentioned earlier with its year
+            which, certain = known[number]
+        elif m.group(4) and out and out[-1][2]:          # …第13号和21号: same year as the one before
+            which, certain = out[-1][1][5:9], True
+        else:
+            which, certain = year, False
+        if which:
+            known.setdefault(number, (which, certain))
+            out.append((m.start(), f'商务部公告{which}年第{number}号', certain))
     return out
+
+
+def references(text: str) -> list[str]:
+    return list(dict.fromkeys(number for _, number, _ in refs_at(text)))
 
 
 def split_name(text: str) -> tuple[str, str]:
@@ -622,6 +653,22 @@ def split_name(text: str) -> tuple[str, str]:
     if _HAS_CJK.search(text):
         return text, ''
     return '', text
+
+
+def _annex_start(lines: list[str]) -> int:
+    """Index of the first line after the last bare '附件' heading (0 when there is none)."""
+    start = 0
+    for i, line in enumerate(lines):
+        if line in ('附件', '附件：') or re.fullmatch(r'附\s*件', line):
+            start = i + 1
+    return start
+
+
+def split_annex(text: str) -> tuple[str, str]:
+    """An announcement's own text and its annex (the entity table)."""
+    lines = [line.strip() for line in (text or '').replace('\r', '').split('\n')]
+    start = _annex_start(lines)
+    return '\n'.join(lines[:start]), '\n'.join(lines[start:])
 
 
 def parse_notice(text: str, title: str = '') -> dict:
@@ -639,7 +686,7 @@ def parse_notice(text: str, title: str = '') -> dict:
     list_ = 'watch' if '关注名单' in probe and '管控名单' not in probe else 'control' if '管控名单' in probe else ''
     region = _REGION.search(title) or _REGION.search(whole)
 
-    measures, start = [], 0
+    measures = []
     for i, line in enumerate(lines):
         if '决定将' in line and not measures:
             for follow in lines[i + 1:]:
@@ -647,8 +694,7 @@ def parse_notice(text: str, title: str = '') -> dict:
                     break
                 if follow:
                     measures.append(follow)
-        if line in ('附件', '附件：') or re.fullmatch(r'附\s*件', line):
-            start = i + 1
+    start = _annex_start(lines)
     entries: list[dict] = []
     for line in lines[start:]:
         if not line:
@@ -692,32 +738,49 @@ def notice_refs(conn: sqlite3.Connection, numbers: list[str]) -> list[dict]:
                              WHERE n.number IN ({','.join('?' * len(numbers))}) GROUP BY n.id ORDER BY n.issued''', numbers)
 
 
-def candidates(conn: sqlite3.Connection) -> list[dict]:
-    """Monitored articles about the lists that no notice covers yet and nobody set aside."""
-    link_articles(conn)
+def candidate_rows(conn: sqlite3.Connection, *, link: bool = True) -> list[dict]:
+    """Monitored articles about the lists that no notice covers yet and nobody set aside, newest first.
+
+    Articles dated from the day the data runs to count, and so do articles found after the data
+    was loaded that the site dated a little earlier (it sometimes adds pages late).
+    """
+    if link:
+        link_articles(conn)
     seed_info = db.get_setting(conn, 'controls_seed') or {}
     since = seed_info.get('as_of') or '0000-00-00'
     seeded_at = seed_info.get('at') or 0
+    try:
+        backfill = (date.fromisoformat(since) - timedelta(days=BACKFILL_DAYS)).isoformat()
+    except ValueError:
+        backfill = since
     dismissed = set(db.get_setting(conn, 'controls_dismissed', []))
     rows = db.rows(conn, f'''
         SELECT a.id, a.title, a.url, a.published, a.discovered FROM articles a
         WHERE a.kind='article' AND ({' OR '.join("a.title LIKE ?" for _ in TITLE_HINT)})
-          AND (substr(a.published, 1, 10) >= ? OR (a.published IS NULL AND a.discovered >= ?))
+          AND (substr(a.published, 1, 10) >= ? OR (a.discovered >= ? AND COALESCE(substr(a.published, 1, 10), '9999') >= ?))
           AND NOT EXISTS(SELECT 1 FROM ctl_notices n WHERE n.article_id=a.id OR n.url=a.url)
-        ORDER BY COALESCE(a.published, '') DESC, a.discovered DESC''', [f'%{w}%' for w in TITLE_HINT] + [since, seeded_at])
-    out = []
-    for row in rows:
-        if row['id'] in dismissed:
-            continue
-        latest = db.row(conn, 'SELECT content FROM versions WHERE article_id=? ORDER BY id DESC LIMIT 1', (row['id'],))
-        parsed = parse_notice(latest['content'] if latest else '', row['title'])
-        if not parsed['issued'] and row['published']:
-            parsed['issued'] = row['published'][:10]
-        parsed['refs'] = notice_refs(conn, parsed['refs'])
-        row['parsed'] = parsed
-        row['saved'] = latest is not None
-        out.append(row)
-    return out
+        ORDER BY COALESCE(a.published, '') DESC, a.discovered DESC''',
+        [f'%{w}%' for w in TITLE_HINT] + [since, seeded_at, backfill])
+    return [r for r in rows if r['id'] not in dismissed]
+
+
+def article_text(conn: sqlite3.Connection, article_id: str) -> str | None:
+    """The latest saved text of a monitored article, or None before the monitor has fetched it."""
+    latest = db.row(conn, 'SELECT content FROM versions WHERE article_id=? ORDER BY id DESC LIMIT 1', (article_id,))
+    return latest['content'] if latest else None
+
+
+def read_candidate(conn: sqlite3.Connection, row: dict) -> dict:
+    text = article_text(conn, row['id'])
+    parsed = parse_notice(text or '', row['title'])
+    if not parsed['issued'] and row['published']:
+        parsed['issued'] = row['published'][:10]
+    parsed['refs'] = notice_refs(conn, parsed['refs'])
+    return {**row, 'parsed': parsed, 'saved': text is not None}
+
+
+def candidates(conn: sqlite3.Connection) -> list[dict]:
+    return [read_candidate(conn, row) for row in candidate_rows(conn)]
 
 
 def dismiss(conn: sqlite3.Connection, article_id: str) -> None:

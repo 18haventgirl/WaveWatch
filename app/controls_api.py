@@ -1,4 +1,4 @@
-"""HTTP API for the export-control lists (see app/controls.py)."""
+"""HTTP API for the export-control lists (see app/controls.py and app/control_updates.py)."""
 from __future__ import annotations
 
 from typing import Annotated, List, Literal
@@ -7,7 +7,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
 
-from . import controls, db
+from . import control_updates, controls, db, worker
 
 router = APIRouter(prefix='/api/controls')
 
@@ -26,6 +26,14 @@ def run(fn, *args, **kwargs):
         raise HTTPException(exc.status, str(exc)) from None
 
 
+def locked(fn):
+    """For changes that read, decide and write: take the write lock first (the background pass may be at it too)."""
+    def go(conn, *args, **kwargs):
+        conn.execute('BEGIN IMMEDIATE')
+        return fn(conn, *args, **kwargs)
+    return go
+
+
 def _url(value: str | None) -> str | None:
     if value and not value.startswith(('http://', 'https://')):
         raise ValueError('链接应以 http:// 或 https:// 开头')
@@ -36,7 +44,7 @@ def _url(value: str | None) -> str | None:
 
 @router.get('/summary')
 def summary():
-    return run(controls.summary)
+    return run(lambda conn: {**controls.summary(conn), 'update': control_updates.overview(conn)})
 
 
 def _lists(value: str) -> List[str] | None:
@@ -144,7 +152,7 @@ class StatusRequest(BaseModel):
 
 @router.post('/status')
 def set_status(body: StatusRequest):
-    return {'updated': run(controls.set_status, body.ids, body.status, body.since, body.until, body.notice_id, body.note)}
+    return {'updated': len(run(controls.set_status, body.ids, body.status, body.since, body.until, body.notice_id, body.note))}
 
 
 # --- notices -------------------------------------------------------------------------------------
@@ -217,10 +225,22 @@ def _mark_existing(entries: list[dict]) -> None:
 
 @router.get('/candidates')
 def candidates():
-    items = run(controls.candidates)
+    def go(conn):
+        items = controls.candidates(conn)
+        marks = control_updates.reviewed(conn)
+        for item in items:
+            item['plan'] = control_updates.plan_for(conn, item)
+            item['review'] = marks.get(item['id'])
+        return items
+    items = run(go)
     for item in items:
         _mark_existing(item['parsed']['entries'])
     return {'items': items}
+
+
+@router.post('/candidates/{article_id}/apply')
+def apply_candidate(article_id: str):
+    return run(locked(control_updates.apply_candidate), article_id)
 
 
 @router.post('/candidates/{article_id}/dismiss')
@@ -272,6 +292,33 @@ def batch(body: BatchRequest):
 @router.get('/log')
 def log(page: int = 1, size: int = 50):
     return run(controls.log_page, page, max(1, min(size, 200)))
+
+
+@router.post('/log/{log_id}/undo')
+def undo(log_id: int):
+    return run(locked(control_updates.undo), log_id)
+
+
+# --- automatic or manual updates --------------------------------------------------------------------
+
+class UpdateSettings(BaseModel):
+    mode: Literal['auto', 'manual'] | None = None
+    email: bool | None = None
+
+
+@router.get('/settings')
+def update_settings():
+    return run(control_updates.overview)
+
+
+@router.put('/settings')
+def save_update_settings(body: UpdateSettings):
+    def go(conn):
+        control_updates.save_settings(conn, body.model_dump(exclude_none=True))
+        return control_updates.overview(conn)
+    result = run(go)
+    worker.wake_content.set()       # handle waiting announcements under the new setting right away
+    return result
 
 
 @router.get('/export.csv')

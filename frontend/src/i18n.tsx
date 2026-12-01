@@ -137,6 +137,13 @@ const PHRASES: Record<string, string> = {
   '请输入至少一个名称': 'Enter at least one name',
   '链接应以 http:// 或 https:// 开头': 'Links must start with http:// or https://',
   '请选择或填写依据的公告': 'Choose or describe the notice this rests on',
+  '识别结果还有需要核对的地方，请逐条核对后录入': 'Parts of what was recognised still need checking; record it item by item',
+  '这条信息已经处理过了，请刷新页面': 'This item has already been handled; refresh the page',
+  '没有找到这条记录': 'Log entry not found',
+  '这条记录不能撤销': 'This entry cannot be undone',
+  '这条记录已经撤销过了': 'This entry has already been undone',
+  '这些条目之后又调整过状态，不能撤销这次更新，请在名单中逐条处理': 'These entries have had their status changed since, so this update cannot be undone; change them one by one in the list',
+  '更新方式不正确': 'Unknown update mode',
 };
 
 const RULES: [RegExp, (...m: string[]) => string][] = [
@@ -152,6 +159,8 @@ const RULES: [RegExp, (...m: string[]) => string][] = [
   [/^收件地址格式不正确：(.*)$/, list => `Invalid recipient address: ${list}`],
   [/^日期格式应为 YYYY-MM-DD：(.*)$/, v => `Dates must be YYYY-MM-DD: ${v}`],
   [/^设置开机自启失败：(.*)$/, why => `Could not set start at login: ${why}`],
+  [/^其中 (\d+) 个条目之后又修改过（(.*)），不能整体撤销，请在名单中逐条处理$/,
+    (n, names) => `${n} of the entries were edited since (${names}), so this cannot be undone as a whole; change them one by one in the list`],
   [/^加密连接失败：端口与加密方式可能不匹配（465 用 SSL，587 用 STARTTLS）。(.*)$/,
     why => `Secure connection failed: port and encryption may not match (465 = SSL, 587 = STARTTLS). ${why}`],
 ];
