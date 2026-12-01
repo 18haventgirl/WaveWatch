@@ -42,6 +42,14 @@ export const IconLibrary = (p: IconProps) => <Glyph {...p}>
   <rect x="13.4" y="13.6" width="3.6" height="3.6" rx=".8" {...accent}/>
 </Glyph>;
 
+/** Control lists: a shield-shaped register with two entries and a seal. */
+export const IconLists = (p: IconProps) => <Glyph {...p}>
+  <path d="M12 3.2 19 5.9v5.6c0 4.3-2.9 7.5-7 9.3-4.1-1.8-7-5-7-9.3V5.9Z" {...body}/>
+  <path d="M12 3.2 19 5.9v5.6c0 4.3-2.9 7.5-7 9.3-4.1-1.8-7-5-7-9.3V5.9Z"/>
+  <path d="M8.7 9.6h6.6M8.7 12.8h4"/>
+  <circle cx="15.3" cy="15.4" r="1.6" {...accent}/>
+</Glyph>;
+
 /** Columns: three pillars of different heights standing in water. */
 export const IconColumns = (p: IconProps) => <Glyph {...p}>
   <rect x="4" y="9" width="4" height="10" rx="1.2" {...body}/>

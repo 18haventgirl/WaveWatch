@@ -1,5 +1,5 @@
 import React, {createContext, useCallback, useContext, useEffect, useRef, useState} from 'react';
-import {ChevronLeft, ChevronRight, LoaderCircle} from 'lucide-react';
+import {ChevronLeft, ChevronRight, LoaderCircle, X} from 'lucide-react';
 import type {Column, EventKind} from './api';
 import {kindLabel} from './format';
 import {columnName, groupName, t} from './i18n';
@@ -115,6 +115,41 @@ export function useAction() {
     }
   }, [toast]);
   return {busy, run};
+}
+
+// --- dialogs ---------------------------------------------------------------------------------
+
+/** A centred dialog over the page.  Esc and a click outside close it; Esc does not reach the page behind. */
+export function Modal({title, onClose, children, footer, wide}: {
+  title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    const first = box.current?.querySelector<HTMLElement>('[data-autofocus], .modal-body input, .modal-body select, .modal-body textarea');
+    (first || box.current)?.focus();
+    return () => previous?.focus?.();
+  }, []);
+  return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}
+    onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}>
+    <div className={'modal glass' + (wide ? ' wide' : '')} ref={box} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
+      <header className="modal-head"><h2>{title}</h2>
+        <button className="icon-btn" onClick={onClose} aria-label={t('关闭（Esc）', 'Close (Esc)')}><X size={18}/></button></header>
+      <div className="modal-body">{children}</div>
+      {footer ? <footer className="modal-foot">{footer}</footer> : null}
+    </div>
+  </div>;
+}
+
+export function Confirm({title, children, action, danger, onConfirm, onClose}: {
+  title: string; children: React.ReactNode; action: string; danger?: boolean; onConfirm: () => Promise<unknown>; onClose: () => void;
+}) {
+  const {busy, run} = useAction();
+  return <Modal title={title} onClose={onClose} footer={<>
+    <Button variant="quiet" onClick={onClose}>{t('取消', 'Cancel')}</Button>
+    <Button variant={danger ? 'danger' : 'primary'} busy={busy === 'go'} data-autofocus
+      onClick={() => run('go', async () => { await onConfirm(); onClose(); })}>{action}</Button>
+  </>}><div className="confirm-text">{children}</div></Modal>;
 }
 
 export function useDebounced<T>(value: T, ms = 250): T {

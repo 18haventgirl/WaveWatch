@@ -88,6 +88,8 @@ export default function Overview({onOpen, go}: {onOpen: (id: string) => void; go
   if (!data.email.ready) attention.push({key: 'mail', text: t('邮件通知还没有开启，发现更新时只会显示在这里。', 'E-mail is off; changes only show up here.'), action: () => go('notify'), label: t('设置邮件', 'Set up e-mail')});
   if (data.email.failed) attention.push({key: 'mailfail', text: t(`最近 24 小时有 ${data.email.failed} 封邮件发送失败：`, `${data.email.failed} e-mail(s) failed in the last 24 h: `) + tx(data.email.last_error), action: () => go('notify'), label: t('查看邮件', 'Open e-mail')});
   if (data.stats.check_errors) attention.push({key: 'art', text: t(`${data.stats.check_errors} 篇文章最近一次复查失败，会自动重试。`, `${data.stats.check_errors} article(s) failed their last re-check; will retry.`), action: () => go('runs'), label: seeLog});
+  if (data.controls?.pending) attention.push({key: 'ctl', text: t(`监测到 ${data.controls.pending} 条与管控名单有关的新信息，还没有录入名单。`, `${data.controls.pending} new item(s) about the control lists have not been recorded yet.`),
+    action: () => go('controls'), label: t('去处理', 'Review')});
   if (data.import?.error) attention.push({key: 'imp', text: t(`旧版数据导入失败：${data.import.error}。已从官网重新建立数据。`, `Import from the previous version failed: ${data.import.error}. Data was rebuilt from the site.`)});
   Object.entries(data.workers).forEach(([name, w]) => { if (w.error) attention.push({key: 'w' + name, text: t('后台任务出错：', 'Background task error: ') + w.error, action: () => go('runs'), label: seeLog}); });
 

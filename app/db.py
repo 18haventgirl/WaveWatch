@@ -14,7 +14,7 @@ from typing import Any, Iterator
 
 from . import config
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2   # 2: export-control lists (ctl_* tables)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources(
@@ -157,6 +157,73 @@ CREATE TABLE IF NOT EXISTS settings(
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+-- Export-control lists (出口管制管控名单, 关注名单), maintained in the UI; see app/controls.py.
+-- A notice is the official text an entry or a status change rests on (公告 or 答记者问).
+CREATE TABLE IF NOT EXISTS ctl_notices(
+  id          INTEGER PRIMARY KEY,
+  kind        TEXT NOT NULL CHECK(kind IN ('announcement','statement','other')),
+  number      TEXT NOT NULL DEFAULT '',
+  title       TEXT NOT NULL,
+  issued      TEXT NOT NULL,
+  effective   TEXT,
+  url         TEXT NOT NULL DEFAULT '',
+  article_id  TEXT REFERENCES articles(id),
+  measures    TEXT NOT NULL DEFAULT '',
+  note        TEXT NOT NULL DEFAULT '',
+  created     REAL NOT NULL,
+  updated     REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ctl_notices_article ON ctl_notices(article_id);
+
+-- One row per listed entity.  status* mirror the latest ctl_history row.
+CREATE TABLE IF NOT EXISTS ctl_entities(
+  id            INTEGER PRIMARY KEY,
+  list          TEXT NOT NULL,
+  name_zh       TEXT NOT NULL DEFAULT '',
+  name_en       TEXT NOT NULL DEFAULT '',
+  aliases       TEXT NOT NULL DEFAULT '[]',
+  region        TEXT NOT NULL DEFAULT '',
+  address       TEXT NOT NULL DEFAULT '',
+  listed_on     TEXT NOT NULL,
+  notice_id     INTEGER REFERENCES ctl_notices(id),
+  position      INTEGER NOT NULL DEFAULT 0,
+  status        TEXT NOT NULL CHECK(status IN ('active','suspended','lifted','removed')),
+  status_since  TEXT NOT NULL,
+  status_until  TEXT,
+  status_notice INTEGER REFERENCES ctl_notices(id),
+  note          TEXT NOT NULL DEFAULT '',
+  created       REAL NOT NULL,
+  updated       REAL NOT NULL,
+  CHECK(name_zh != '' OR name_en != '')
+);
+CREATE INDEX IF NOT EXISTS ctl_entities_list ON ctl_entities(list, status);
+CREATE INDEX IF NOT EXISTS ctl_entities_notice ON ctl_entities(notice_id, position);
+
+CREATE TABLE IF NOT EXISTS ctl_history(
+  id         INTEGER PRIMARY KEY,
+  entity_id  INTEGER NOT NULL REFERENCES ctl_entities(id) ON DELETE CASCADE,
+  status     TEXT NOT NULL CHECK(status IN ('active','suspended','lifted','removed')),
+  since      TEXT NOT NULL,
+  until      TEXT,
+  notice_id  INTEGER REFERENCES ctl_notices(id),
+  note       TEXT NOT NULL DEFAULT '',
+  created    REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ctl_history_entity ON ctl_history(entity_id, id);
+CREATE INDEX IF NOT EXISTS ctl_history_notice ON ctl_history(notice_id);
+
+-- Every change made in the UI.  No foreign keys: entries outlive what they describe.
+CREATE TABLE IF NOT EXISTS ctl_log(
+  id        INTEGER PRIMARY KEY,
+  at        REAL NOT NULL,
+  action    TEXT NOT NULL,
+  entity_id INTEGER,
+  notice_id INTEGER,
+  summary   TEXT NOT NULL,
+  detail    TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS ctl_log_entity ON ctl_log(entity_id, id);
 """
 
 
@@ -233,6 +300,8 @@ def init() -> bool:
             raise RuntimeError(f'数据库结构版本 {version} 比程序新，请使用对应版本的程序')
         conn.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
         seed_sources(conn)
+        from . import controls        # imported here: controls itself imports this module
+        controls.seed(conn)
         now = time.time()
         conn.execute("UPDATE runs SET state='interrupted', finished=?, message='程序在检查过程中退出' WHERE state='running'", (now,))
         conn.execute("UPDATE sources SET state=CASE WHEN error!='' THEN 'error' ELSE 'idle' END WHERE state='checking'")

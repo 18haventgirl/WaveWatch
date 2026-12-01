@@ -38,6 +38,56 @@ export type Overview = {
     last_sent: number | null; last_error: string};
   sources: Source[]; recent: UpdateEvent[]; workers: Record<string, WorkerStatus>;
   import: {articles?: number; from_snapshot?: number; error?: string; at?: number} | null;
+  controls?: {pending: number};
+};
+
+// --- export-control lists -------------------------------------------------------------------
+
+export type ListId = 'control' | 'watch';
+export type CtlStatus = 'active' | 'suspended' | 'lifted' | 'removed';
+export type NoticeKind = 'announcement' | 'statement' | 'other';
+
+export type NoticeRef = {id?: number; kind: NoticeKind; number: string; title: string; issued: string; url: string;
+  article_id: string | null; effective?: string | null};
+
+export type CtlEntity = {
+  id: number; list: ListId; name_zh: string; name_en: string; aliases: string[]; region: string; address: string;
+  listed_on: string; notice_id: number | null; position: number; status: CtlStatus; status_since: string;
+  status_until: string | null; status_notice: number | null; status_note: string; note: string; created: number; updated: number;
+  state: CtlStatus; suspension_ended: boolean; notice: NoticeRef | null; status_basis: NoticeRef | null; measures: string;
+};
+
+export type MatchReason = 'same' | 'same_core' | 'name_contains' | 'query_contains' | 'similar' | 'words';
+export type CtlMatch = CtlEntity & {score: number; level: 'exact' | 'partial' | 'similar'; reason: MatchReason;
+  matched_field: 'name_zh' | 'name_en' | 'alias'; matched_text: string};
+export type Verdict = 'hit' | 'possible' | 'none' | 'too_short';
+export type CtlSearch = {query: string; verdict: Verdict; matches: CtlMatch[]; total: number};
+
+export type CtlHistory = {id: number; status: CtlStatus; since: string; until: string | null; note: string; notice_id: number | null;
+  created: number; kind: NoticeKind | null; number: string | null; title: string | null; issued: string | null; url: string | null;
+  article_id: string | null};
+
+export type CtlLog = {id: number; at: number; action: string; entity_id: number | null; notice_id: number | null; summary: string;
+  detail: Record<string, unknown>};
+
+export type CtlEntityDetail = CtlEntity & {history: CtlHistory[]; log: CtlLog[]};
+
+export type CtlNotice = {id: number; kind: NoticeKind; number: string; title: string; issued: string; effective: string | null;
+  url: string; article_id: string | null; measures: string; note: string; created: number; updated: number;
+  listed: number; adjusted: number; lists: Partial<Record<ListId, number>>};
+
+export type ParsedEntry = {name_zh: string; name_en: string; aliases: string[]; address: string;
+  existing?: {id: number; list: ListId; name_zh: string; name_en: string; state: CtlStatus}[]};
+export type ParsedNotice = {number: string; issued: string; effective: string; list: ListId | ''; region: string; measures: string; entries: ParsedEntry[];
+  refs?: {id: number; number: string; title: string; count: number}[]};
+export type CtlCandidate = {id: string; title: string; url: string; published: string | null; discovered: number; saved: boolean;
+  parsed: ParsedNotice};
+
+export type CtlSummary = {
+  today: string; lists: ({id: ListId; name: string; total: number} & Record<CtlStatus, number>)[];
+  regions: {region: string; count: number}[]; seed: {as_of?: string; at?: number; entities?: number; notices?: number; skipped?: boolean};
+  last_change: number | null; latest_notice: {id: number; number: string; title: string; issued: string} | null;
+  suspensions: {until: string; count: number}[]; notices: number; pending: number;
 };
 
 export type ArticleRow = {
@@ -103,3 +153,4 @@ export async function api<T>(path: string, init?: RequestInit & {json?: unknown}
 export const post = <T,>(path: string, json?: unknown) => api<T>(path, {method: 'POST', json: json ?? {}});
 export const patch = <T,>(path: string, json: unknown) => api<T>(path, {method: 'PATCH', json});
 export const put = <T,>(path: string, json: unknown) => api<T>(path, {method: 'PUT', json});
+export const del = <T,>(path: string) => api<T>(path, {method: 'DELETE'});

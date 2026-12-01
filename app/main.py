@@ -20,7 +20,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import config, db, diffing, files, legacy, monitor, notify, power, worker
+from . import config, controls, controls_api, db, diffing, files, legacy, monitor, notify, power, worker
 
 log = logging.getLogger('wavewatch.api')
 STARTED = time.time()
@@ -37,6 +37,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title=config.APP_NAME, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(controls_api.router)
 
 
 @app.middleware('http')
@@ -111,6 +112,7 @@ def overview():
             'recent': event_rows(conn, 'WHERE 1', [], 8, 0),
             'workers': worker.status, 'healthy': worker.healthy(),
             'import': db.get_setting(conn, 'legacy_import'),
+            'controls': {'pending': len(controls.candidates(conn))},
         }
     return result
 

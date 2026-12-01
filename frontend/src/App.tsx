@@ -4,8 +4,9 @@ import {api, type Overview as OverviewData, type Source} from './api';
 import Article from './Article';
 import {APP_NAME, beijingClock} from './format';
 import {LangProvider, t, useLang, type Lang} from './i18n';
-import {IconColumns, IconLibrary, IconMail, IconOverview, IconRuns, IconUpdates} from './icons';
+import {IconColumns, IconLibrary, IconLists, IconMail, IconOverview, IconRuns, IconUpdates} from './icons';
 import {useData, useHotkeys, useNow, useRoute, useStored} from './hooks';
+import Controls from './pages/Controls';
 import Library from './pages/Library';
 import Notify from './pages/Notify';
 import Overview from './pages/Overview';
@@ -18,6 +19,7 @@ const nav = () => [
   {id: 'overview', label: t('总览', 'Overview'), icon: IconOverview},
   {id: 'updates', label: t('动态', 'Updates'), icon: IconUpdates},
   {id: 'library', label: t('文库', 'Library'), icon: IconLibrary},
+  {id: 'controls', label: t('管控名单', 'Control lists'), icon: IconLists},
   {id: 'sources', label: t('栏目', 'Columns'), icon: IconColumns},
   {id: 'notify', label: t('邮件通知', 'E-mail'), icon: IconMail},
   {id: 'runs', label: t('运行记录', 'Activity log'), icon: IconRuns},
@@ -107,6 +109,7 @@ function Shell() {
           <n.icon size={20}/><span>{n.label}</span>
           {n.id === 'updates' && data?.stats.unread ? <b className="badge">{data.stats.unread > 99 ? '99+' : data.stats.unread}</b> : null}
           {n.id === 'sources' && failing ? <b className="badge warn">{failing}</b> : null}
+          {n.id === 'controls' && data?.controls?.pending ? <b className="badge amber" title={t('新信息待录入', 'New items to record')}>{data.controls.pending}</b> : null}
           {n.id === 'notify' && data && !data.email.ready ? <b className="badge muted">{t('未开启', 'Off')}</b> : null}
         </a>)}
       </nav>
@@ -136,6 +139,7 @@ function Shell() {
       {page === 'overview' ? <Overview onOpen={open} go={go}/> : null}
       {page === 'updates' ? <Updates onOpen={open} sources={sources} refreshKey={refreshKey}/> : null}
       {page === 'library' ? <Library onOpen={open} sources={sources} refreshKey={refreshKey}/> : null}
+      {page === 'controls' ? <Controls onOpen={open} refreshKey={refreshKey} onChanged={refresh}/> : null}
       {page === 'sources' ? <Sources sources={sources} onChange={s => setSources(list => list.map(x => x.id === s.id ? {...x, ...s} : x))}/> : null}
       {page === 'notify' ? <Notify sources={sources} go={go}/> : null}
       {page === 'runs' ? <Runs sources={sources} onOpen={open} refreshKey={refreshKey}/> : null}

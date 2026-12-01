@@ -119,6 +119,24 @@ const PHRASES: Record<string, string> = {
   '开机自启只在 Windows 上可用': 'Start at login is only available on Windows',
   '仅允许本机访问': 'Only this computer may connect',
   '请求来源不符': 'Request origin not allowed',
+  // control lists
+  '没有找到这个名单条目': 'List entry not found',
+  '依据的公告不存在，请刷新后重新选择': 'That notice no longer exists; refresh and choose again',
+  '名单类型不正确': 'Unknown list',
+  '请至少填写中文名称或英文名称': 'Enter a Chinese or an English name',
+  '状态不正确': 'Unknown status',
+  '暂停截止日期不能早于生效日期': 'The suspension cannot end before it starts',
+  '请先选择要调整的条目': 'Select the entries to change first',
+  '部分条目已不存在，请刷新后重试': 'Some entries no longer exist; refresh and try again',
+  '公告类型不正确': 'Unknown notice type',
+  '请填写公告标题': 'Enter the notice title',
+  '请填写发布日期': 'Enter the date of issue',
+  '没有找到这条公告': 'Notice not found',
+  '还有名单条目以这条公告为依据，不能删除': 'Entries still rest on this notice, so it cannot be deleted',
+  '没有可添加的条目': 'Nothing to add',
+  '请输入至少一个名称': 'Enter at least one name',
+  '链接应以 http:// 或 https:// 开头': 'Links must start with http:// or https://',
+  '请选择或填写依据的公告': 'Choose or describe the notice this rests on',
 };
 
 const RULES: [RegExp, (...m: string[]) => string][] = [
@@ -132,6 +150,7 @@ const RULES: [RegExp, (...m: string[]) => string][] = [
   [/^新增 (\d+) 行$/, a => `${a} line(s) added`],
   [/^删除 (\d+) 行$/, d => `${d} line(s) removed`],
   [/^收件地址格式不正确：(.*)$/, list => `Invalid recipient address: ${list}`],
+  [/^日期格式应为 YYYY-MM-DD：(.*)$/, v => `Dates must be YYYY-MM-DD: ${v}`],
   [/^设置开机自启失败：(.*)$/, why => `Could not set start at login: ${why}`],
   [/^加密连接失败：端口与加密方式可能不匹配（465 用 SSL，587 用 STARTTLS）。(.*)$/,
     why => `Secure connection failed: port and encryption may not match (465 = SSL, 587 = STARTTLS). ${why}`],
